@@ -1,0 +1,733 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>B+-Tree File Viewer</title>
+  <style>
+    :root {
+      --bg: #f7f8fa;
+      --surface: #ffffff;
+      --line: #cfd6df;
+      --text: #1f2933;
+      --muted: #66727f;
+      --header: #56616d;
+      --internal: #7257a5;
+      --leaf: #2f7d62;
+      --free-list: #b56b2c;
+      --free: #b59624;
+      --corrupt: #9b2f3b;
+      --root: #2468a2;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      font-size: 14px;
+    }
+
+    button, input {
+      font: inherit;
+    }
+
+    .app {
+      min-height: 100vh;
+      display: grid;
+      grid-template-rows: auto 1fr;
+    }
+
+    .toolbar {
+      display: grid;
+      grid-template-columns: minmax(280px, 1fr) auto auto;
+      gap: 10px;
+      align-items: end;
+      padding: 12px 16px;
+      background: var(--surface);
+      border-bottom: 1px solid var(--line);
+    }
+
+    .fields {
+      display: grid;
+      grid-template-columns: minmax(100px, 180px) minmax(120px, 1fr);
+      gap: 8px;
+    }
+
+    label {
+      display: grid;
+      gap: 4px;
+      color: var(--muted);
+      font-size: 12px;
+      font-weight: 600;
+    }
+
+    input {
+      min-width: 0;
+      height: 34px;
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      padding: 0 10px;
+      background: #fff;
+      color: var(--text);
+    }
+
+    button {
+      height: 34px;
+      border: 1px solid #9aa6b2;
+      border-radius: 6px;
+      padding: 0 12px;
+      background: #ffffff;
+      color: var(--text);
+      cursor: pointer;
+      font-weight: 650;
+    }
+
+    button.primary {
+      border-color: #1f6fae;
+      background: #2478bd;
+      color: #fff;
+    }
+
+    button:hover {
+      filter: brightness(0.97);
+    }
+
+    .status {
+      min-width: 180px;
+      color: var(--muted);
+      font-size: 13px;
+      text-align: right;
+    }
+
+    .main {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 360px;
+      gap: 0;
+      min-height: 0;
+    }
+
+    .left {
+      display: grid;
+      grid-template-rows: minmax(320px, 1fr) auto;
+      min-width: 0;
+      min-height: 0;
+    }
+
+    .graph {
+      min-height: 0;
+      background: #fbfcfd;
+      border-bottom: 1px solid var(--line);
+      overflow: auto;
+      position: relative;
+    }
+
+    .graph-controls {
+      position: sticky;
+      top: 0;
+      z-index: 2;
+      display: flex;
+      gap: 12px;
+      align-items: center;
+      padding: 8px 12px;
+      background: rgba(251, 252, 253, 0.96);
+      border-bottom: 1px solid #e5e9ef;
+    }
+
+    .graph-controls .status {
+      margin-left: auto;
+      min-width: 0;
+      text-align: right;
+    }
+
+    svg {
+      display: block;
+      min-width: 900px;
+      min-height: 520px;
+    }
+
+    .pages {
+      padding: 12px;
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+      gap: 8px;
+      max-height: 260px;
+      overflow: auto;
+      background: var(--surface);
+    }
+
+    .page-tile {
+      border: 1px solid var(--line);
+      border-left-width: 5px;
+      border-radius: 6px;
+      padding: 8px;
+      min-height: 64px;
+      background: #fff;
+      cursor: pointer;
+    }
+
+    .page-tile.selected {
+      outline: 2px solid #2478bd;
+      outline-offset: 1px;
+    }
+
+    .page-id {
+      font-weight: 750;
+      font-size: 13px;
+    }
+
+    .page-kind {
+      margin-top: 3px;
+      color: var(--muted);
+      font-size: 12px;
+      overflow-wrap: anywhere;
+    }
+
+    .side {
+      border-left: 1px solid var(--line);
+      background: var(--surface);
+      overflow: auto;
+      min-width: 0;
+    }
+
+    .panel {
+      padding: 14px;
+      border-bottom: 1px solid var(--line);
+    }
+
+    .panel h2 {
+      margin: 0 0 10px;
+      font-size: 15px;
+    }
+
+    .kv {
+      display: grid;
+      grid-template-columns: 120px minmax(0, 1fr);
+      gap: 6px 10px;
+      font-size: 13px;
+    }
+
+    .kv div:nth-child(odd) {
+      color: var(--muted);
+    }
+
+    .chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 5px;
+    }
+
+    .chip {
+      border: 1px solid var(--line);
+      border-radius: 999px;
+      padding: 2px 7px;
+      background: #f8fafc;
+      font-size: 12px;
+      overflow-wrap: anywhere;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13px;
+    }
+
+    th, td {
+      text-align: left;
+      border-bottom: 1px solid #e5e9ef;
+      padding: 6px 4px;
+      vertical-align: top;
+      overflow-wrap: anywhere;
+    }
+
+    th {
+      color: var(--muted);
+      font-weight: 700;
+      font-size: 12px;
+    }
+
+    .node rect {
+      stroke-width: 1.5;
+      rx: 6;
+      cursor: pointer;
+    }
+
+    .node text {
+      pointer-events: none;
+      font-size: 12px;
+      fill: #fff;
+      font-weight: 700;
+    }
+
+    .edge {
+      stroke: #8b96a3;
+      stroke-width: 1.4;
+      fill: none;
+    }
+
+    .edge.related {
+      stroke: #1f6fae;
+      stroke-width: 2.4;
+    }
+
+    .edge.free-edge {
+      stroke: #b56b2c;
+      stroke-dasharray: 4 4;
+    }
+
+    .edge-label {
+      fill: #56616d;
+      font-size: 11px;
+    }
+
+    .edge-label.hidden {
+      display: none;
+    }
+
+    @media (max-width: 860px) {
+      .toolbar {
+        grid-template-columns: 1fr;
+        align-items: stretch;
+      }
+
+      .main {
+        grid-template-columns: 1fr;
+      }
+
+      .side {
+        border-left: none;
+        border-top: 1px solid var(--line);
+      }
+
+      .status {
+        text-align: left;
+      }
+    }
+  </style>
+</head>
+<body>
+<div class="app">
+  <div class="toolbar">
+    <div class="fields">
+      <label>Key <input id="keyInput" autocomplete="off" value="cat"></label>
+      <label>Value <input id="valueInput" autocomplete="off" value="C"></label>
+    </div>
+    <div>
+      <button class="primary" id="putButton">Put</button>
+      <button id="getButton">Get</button>
+      <button id="refreshButton">Refresh</button>
+    </div>
+    <div class="status" id="status">Loading</div>
+  </div>
+
+  <div class="main">
+    <div class="left">
+      <div class="graph">
+        <div class="graph-controls">
+          <span class="status" id="graphStatus"></span>
+        </div>
+        <svg id="graphSvg" role="img" aria-label="B-tree page graph"></svg>
+      </div>
+      <div class="pages" id="pageGrid"></div>
+    </div>
+
+    <aside class="side">
+      <section class="panel">
+        <h2>Header</h2>
+        <div class="kv" id="headerPanel"></div>
+      </section>
+      <section class="panel">
+        <h2>Selected Page</h2>
+        <div id="pagePanel"></div>
+      </section>
+    </aside>
+  </div>
+</div>
+
+<script>
+  const colors = {
+    HEADER: getCss('--header'),
+    INTERNAL: getCss('--internal'),
+    LEAF: getCss('--leaf'),
+    FREE_LIST: getCss('--free-list'),
+    ORPHAN_FREE_LIST: getCss('--free-list'),
+    FREE_PAGE: getCss('--free'),
+    CORRUPT: getCss('--corrupt')
+  };
+
+  let snapshot = null;
+  let selectedPageId = 0;
+
+  const keyInput = document.getElementById('keyInput');
+  const valueInput = document.getElementById('valueInput');
+  const status = document.getElementById('status');
+  const graphSvg = document.getElementById('graphSvg');
+  const graphStatus = document.getElementById('graphStatus');
+  const pageGrid = document.getElementById('pageGrid');
+  const headerPanel = document.getElementById('headerPanel');
+  const pagePanel = document.getElementById('pagePanel');
+
+  document.getElementById('putButton').addEventListener('click', putValue);
+  document.getElementById('getButton').addEventListener('click', getValue);
+  document.getElementById('refreshButton').addEventListener('click', refresh);
+  keyInput.addEventListener('keydown', event => {
+    if (event.key === 'Enter') getValue();
+  });
+  valueInput.addEventListener('keydown', event => {
+    if (event.key === 'Enter') putValue();
+  });
+
+  refresh();
+
+  async function putValue() {
+    const response = await fetch('/api/btree/put', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({key: keyInput.value, value: valueInput.value})
+    });
+    snapshot = await response.json();
+    selectedPageId = snapshot.header.rootPageId;
+    status.textContent = `put ${keyInput.value}`;
+    render();
+  }
+
+  async function getValue() {
+    const response = await fetch(`/api/btree/get?key=${encodeURIComponent(keyInput.value)}`);
+    const result = await response.json();
+    status.textContent = result.found ? `value: ${result.value}` : 'not found';
+    await refresh(false);
+  }
+
+  async function refresh(updateStatus = true) {
+    const response = await fetch('/api/btree/snapshot');
+    snapshot = await response.json();
+    if (!snapshot.pages.some(page => page.id === selectedPageId)) {
+      selectedPageId = snapshot.header.rootPageId;
+    }
+    if (updateStatus) status.textContent = `${snapshot.header.filePageCount} pages`;
+    render();
+  }
+
+  function render() {
+    renderHeader();
+    renderPages();
+    renderSelectedPage();
+    renderGraph();
+  }
+
+  function renderHeader() {
+    headerPanel.innerHTML = kvRows({
+      root: snapshot.header.rootPageId,
+      freeList: snapshot.header.freeListHead,
+      pages: snapshot.header.filePageCount,
+      pageSize: snapshot.header.pageSize
+    });
+  }
+
+  function renderPages() {
+    pageGrid.innerHTML = '';
+    for (const page of snapshot.pages) {
+      const tile = document.createElement('button');
+      tile.className = `page-tile${page.id === selectedPageId ? ' selected' : ''}`;
+      tile.style.borderLeftColor = colorFor(page);
+      tile.innerHTML = `
+        <div class="page-id">page ${page.id}${page.root ? ' · root' : ''}</div>
+        <div class="page-kind">${page.kind}${page.reachable ? ' · reachable' : ''}${page.free ? ' · free' : ''}</div>
+        ${page.occupiedBytes == null ? '' : `<div class="page-kind">${page.occupiedBytes}/${snapshot.header.pageSize} bytes</div>`}
+      `;
+      tile.addEventListener('click', () => {
+        selectedPageId = page.id;
+        render();
+      });
+      pageGrid.appendChild(tile);
+    }
+  }
+
+  function renderSelectedPage() {
+    const page = snapshot.pages.find(candidate => candidate.id === selectedPageId) || snapshot.pages[0];
+    if (!page) {
+      pagePanel.textContent = '';
+      return;
+    }
+
+    const details = {
+      id: page.id,
+      kind: page.kind,
+      root: page.root,
+      reachable: page.reachable,
+      free: page.free,
+      next: page.nextPageId ?? ''
+    };
+    if (page.occupiedBytes != null) {
+      details.occupied = `${page.occupiedBytes} bytes`;
+      details.available = `${page.availableBytes} bytes`;
+    }
+
+    let html = kvRows(details);
+
+    if (page.keys?.length) {
+      const keyTitle = page.kind === 'INTERNAL' ? 'Separator Keys' : 'Keys';
+      html += `<h2>${keyTitle}</h2><div class="chips">${page.keys.map(chip).join('')}</div>`;
+    }
+    if (page.children?.length) {
+      html += `<h2>Child Ranges</h2>${childRangeTable(page)}`;
+    }
+    if (page.freePageIds?.length) {
+      html += `<h2>Free Page IDs</h2><div class="chips">${page.freePageIds.map(chip).join('')}</div>`;
+    }
+    if (page.entries?.length) {
+      html += '<h2>Entries</h2><table><thead><tr><th>Key</th><th>Value</th></tr></thead><tbody>';
+      html += page.entries.map(entry => `<tr><td>${escapeHtml(entry.key)}</td><td>${escapeHtml(entry.value)}</td></tr>`).join('');
+      html += '</tbody></table>';
+    }
+    if (page.error) {
+      html += `<h2>Error</h2><div>${escapeHtml(page.error)}</div>`;
+    }
+    pagePanel.innerHTML = html;
+  }
+
+  function renderGraph() {
+    const byId = new Map(snapshot.pages.map(page => [page.id, page]));
+    const treeEdges = snapshot.edges.filter(edge => edge.kind === 'tree');
+    const childrenByParent = new Map();
+    for (const edge of treeEdges) {
+      if (!childrenByParent.has(edge.from)) childrenByParent.set(edge.from, []);
+      childrenByParent.get(edge.from).push(edge.to);
+    }
+
+    for (const page of snapshot.pages) {
+      if (page.children?.length) {
+        childrenByParent.set(page.id, page.children);
+      }
+    }
+
+    const positions = treePositions(snapshot.header.rootPageId, byId, childrenByParent);
+    const treeHeight = Math.max(260, ...Array.from(positions.values()).map(position => position.y + 92));
+    addFreePositions(positions, treeHeight);
+
+    const width = Math.max(900, ...Array.from(positions.values()).map(position => position.x + 150));
+    const height = Math.max(treeHeight + 230, ...Array.from(positions.values()).map(position => position.y + 90));
+    graphSvg.setAttribute('viewBox', `0 0 ${width} ${height}`);
+    graphSvg.innerHTML = `
+      <defs>
+        <marker id="arrow" markerWidth="8" markerHeight="8" refX="7" refY="3" orient="auto">
+          <path d="M0,0 L0,6 L7,3 z" fill="#8b96a3"></path>
+        </marker>
+      </defs>
+    `;
+
+    graphSvg.appendChild(label(24, 28, 'Tree'));
+    graphSvg.appendChild(label(24, treeHeight + 34, 'Free list'));
+    graphSvg.appendChild(label(24, treeHeight + 134, 'Free pages'));
+
+    for (const edge of snapshot.edges) {
+      const from = positions.get(edge.from);
+      const to = positions.get(edge.to);
+      if (!from || !to) continue;
+      graphSvg.appendChild(edgeLine(from, to, edge));
+    }
+
+    for (const [pageId, position] of positions) {
+      const page = byId.get(pageId);
+      graphSvg.appendChild(node(page, position.x, position.y));
+    }
+
+    graphStatus.textContent = `${positions.size} pages shown, ${treeEdges.length} tree links`;
+  }
+
+  function treePositions(rootPageId, byId, childrenByParent) {
+    const positions = new Map();
+    const visited = new Set();
+    const nodeWidth = 118;
+    const leafGap = 34;
+    const levelGap = 112;
+    let leafCursor = 80;
+
+    function place(pageId, depth) {
+      if (visited.has(pageId)) {
+        return positions.get(pageId)?.center ?? leafCursor;
+      }
+      visited.add(pageId);
+
+      const page = byId.get(pageId);
+      const children = (childrenByParent.get(pageId) || [])
+          .filter(childPageId => byId.has(childPageId));
+      let center;
+
+      if (!children.length || page?.kind === 'LEAF') {
+        center = leafCursor + nodeWidth / 2;
+        leafCursor += nodeWidth + leafGap;
+      } else {
+        const childCenters = children.map(childPageId => place(childPageId, depth + 1));
+        center = (childCenters[0] + childCenters[childCenters.length - 1]) / 2;
+      }
+
+      positions.set(pageId, {
+        x: Math.max(24, center - nodeWidth / 2),
+        y: 56 + depth * levelGap,
+        center,
+        depth
+      });
+      return center;
+    }
+
+    place(rootPageId, 0);
+    return positions;
+  }
+
+  function addFreePositions(positions, treeHeight) {
+    const freeListPages = snapshot.pages.filter(page => page.kind === 'FREE_LIST' || page.kind === 'ORPHAN_FREE_LIST');
+    const freePages = snapshot.pages.filter(page => page.kind === 'FREE_PAGE');
+    freeListPages.forEach((page, index) => positions.set(page.id, {
+      x: 80 + index * 152,
+      y: treeHeight + 58,
+      center: 139 + index * 152
+    }));
+    freePages.slice(0, 32).forEach((page, index) => positions.set(page.id, {
+      x: 80 + index * 122,
+      y: treeHeight + 158,
+      center: 139 + index * 122
+    }));
+  }
+
+  function node(page, x, y) {
+    const group = svgEl('g', {class: 'node'});
+    group.addEventListener('click', () => {
+      selectedPageId = page.id;
+      render();
+    });
+    group.appendChild(svgEl('rect', {
+      x, y, width: 118, height: 48,
+      fill: page.root ? getCss('--root') : colorFor(page),
+      stroke: page.id === selectedPageId ? '#111827' : '#ffffff'
+    }));
+    group.appendChild(svgText(x + 10, y + 20, `page ${page.id}`));
+    group.appendChild(svgText(x + 10, y + 38, page.kind.toLowerCase()));
+    return group;
+  }
+
+  function edgeLine(from, to, edge) {
+    const group = svgEl('g');
+    const fromCenterX = from.x + 59;
+    const fromBottomY = from.y + 48;
+    const toCenterX = to.x + 59;
+    const toTopY = to.y;
+    const laneY = fromBottomY + Math.max(24, (toTopY - fromBottomY) / 2);
+    const related = edge.from === selectedPageId || edge.to === selectedPageId;
+    const edgeClass = [
+      'edge',
+      related ? 'related' : '',
+      edge.kind !== 'tree' ? 'free-edge' : ''
+    ].filter(Boolean).join(' ');
+
+    group.appendChild(svgEl('path', {
+      class: edgeClass,
+      d: `M ${fromCenterX} ${fromBottomY} L ${fromCenterX} ${laneY} L ${toCenterX} ${laneY} L ${toCenterX} ${toTopY}`,
+      'marker-end': 'url(#arrow)'
+    }));
+    const labelText = svgEl('text', {
+      class: `edge-label${related ? '' : ' hidden'}`,
+      x: (fromCenterX + toCenterX) / 2 - 20,
+      y: laneY - 6
+    });
+    labelText.textContent = edge.label;
+    group.appendChild(labelText);
+    return group;
+  }
+
+  function label(x, y, text) {
+    const node = svgEl('text', {x, y, fill: '#66727f', 'font-size': 13, 'font-weight': 800});
+    node.textContent = text;
+    return node;
+  }
+
+  function svgText(x, y, text) {
+    const node = svgEl('text', {x, y});
+    node.textContent = text;
+    return node;
+  }
+
+  function svgEl(name, attrs = {}) {
+    const element = document.createElementNS('http://www.w3.org/2000/svg', name);
+    for (const [key, value] of Object.entries(attrs)) {
+      element.setAttribute(key, value);
+    }
+    return element;
+  }
+
+  function colorFor(page) {
+    return colors[page.kind] || '#66727f';
+  }
+
+  function kvRows(values) {
+    return `<div class="kv">${Object.entries(values).map(([key, value]) => `
+      <div>${escapeHtml(key)}</div><div>${escapeHtml(String(value))}</div>
+    `).join('')}</div>`;
+  }
+
+  function childRangeTable(page) {
+    const pagesById = new Map(snapshot.pages.map(candidate => [candidate.id, candidate]));
+    const rows = page.children.map((childPageId, index) => {
+      const child = pagesById.get(childPageId);
+      return `
+        <tr>
+          <td>${escapeHtml(String(childPageId))}</td>
+          <td>${escapeHtml(childRange(page.keys, index))}</td>
+          <td>${escapeHtml(childKeySpan(child))}</td>
+        </tr>
+      `;
+    }).join('');
+
+    return `
+      <table>
+        <thead><tr><th>Page</th><th>Routing Range</th><th>Actual Keys</th></tr></thead>
+        <tbody>${rows}</tbody>
+      </table>
+    `;
+  }
+
+  function childRange(separatorKeys, childIndex) {
+    if (!separatorKeys?.length) {
+      return 'all keys';
+    }
+    if (childIndex === 0) {
+      return `< ${separatorKeys[0]}`;
+    }
+    if (childIndex === separatorKeys.length) {
+      return `>= ${separatorKeys[separatorKeys.length - 1]}`;
+    }
+    return `>= ${separatorKeys[childIndex - 1]} and < ${separatorKeys[childIndex]}`;
+  }
+
+  function childKeySpan(child) {
+    if (!child) {
+      return 'missing page';
+    }
+    if (!child.keys?.length) {
+      return 'no keys';
+    }
+    const first = child.keys[0];
+    const last = child.keys[child.keys.length - 1];
+    return first === last ? first : `${first} .. ${last}`;
+  }
+
+  function chip(value) {
+    return `<span class="chip">${escapeHtml(String(value))}</span>`;
+  }
+
+  function escapeHtml(value) {
+    return value.replace(/[&<>"']/g, char => ({
+      '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+    })[char]);
+  }
+
+  function getCss(name) {
+    return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+  }
+</script>
+</body>
+</html>
